@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -8,11 +9,16 @@ import 'package:stocrm_mobile_app/main.dart' as app;
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  setUpAll(() async {
+    // convertFlutterSurfaceToImage — только Android; на iOS не вызываем.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await binding.convertFlutterSurfaceToImage();
+    }
+  });
+
   Future<void> snap(WidgetTester tester, String name) async {
-    await binding.convertFlutterSurfaceToImage();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 400));
     await binding.takeScreenshot(name);
-    await binding.revertFlutterImage();
   }
 
   Future<void> settle(WidgetTester tester, [int seconds = 4]) async {
@@ -73,7 +79,10 @@ void main() {
     await settle(tester, 4);
     final book = find.text('Записаться на сервис');
     if (book.evaluate().isNotEmpty) {
-      await tester.scrollUntilVisible(book.first, 200, scrollable: find.byType(Scrollable).first);
+      final scrollables = find.byType(Scrollable);
+      if (scrollables.evaluate().isNotEmpty) {
+        await tester.scrollUntilVisible(book.first, 200, scrollable: scrollables.first);
+      }
       await tester.tap(book.first);
       await settle(tester, 5);
       await snap(tester, '04-book');
