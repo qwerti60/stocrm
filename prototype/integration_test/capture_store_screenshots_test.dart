@@ -10,7 +10,6 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    // convertFlutterSurfaceToImage — только Android; на iOS не вызываем.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       await binding.convertFlutterSurfaceToImage();
     }
@@ -21,28 +20,39 @@ void main() {
     await binding.takeScreenshot(name);
   }
 
-  Future<void> settle(WidgetTester tester, [int seconds = 4]) async {
-    await tester.pumpAndSettle(Duration(seconds: seconds));
+  /// pumpAndSettle ломается на бесконечных анимациях (карусель на главной).
+  Future<void> wait(WidgetTester tester, [int seconds = 4]) async {
+    for (var i = 0; i < seconds * 2; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
   }
 
-  testWidgets('capture store screenshots', (tester) async {
-    app.main();
-    await tester.pump();
-    await settle(tester, 12);
+  bool hasNav(WidgetTester tester, String label) {
+    return find.byKey(ValueKey('nav_$label')).evaluate().isNotEmpty;
+  }
 
+  Future<void> tapNav(WidgetTester tester, String label) async {
+    final target = find.byKey(ValueKey('nav_$label'));
+    if (target.evaluate().isEmpty) return;
+    await tester.tap(target);
+    await wait(tester, 3);
+  }
+
+  Future<void> loginIfNeeded(WidgetTester tester) async {
     if (find.text('В приложение').evaluate().isNotEmpty) {
       await snap(tester, '00-shorts');
       await tester.tap(find.text('В приложение'));
-      await settle(tester, 6);
+      await wait(tester, 6);
     }
 
     if (find.text('Вход и регистрация').evaluate().isNotEmpty) {
       await snap(tester, '01-auth');
     }
 
-    if (find.text('Продолжить').evaluate().isNotEmpty) {
-      await tester.tap(find.text('Продолжить'));
-      await settle(tester, 10);
+    final continueBtn = find.widgetWithText(FilledButton, 'Продолжить');
+    if (continueBtn.evaluate().isNotEmpty) {
+      await tester.tap(continueBtn);
+      await wait(tester, 12);
     }
 
     if (find.text('Войти').evaluate().isNotEmpty) {
@@ -52,14 +62,32 @@ void main() {
       }
       await snap(tester, '01-auth-otp');
       await tester.tap(find.text('Войти'));
-      await settle(tester, 15);
+      await wait(tester, 18);
     }
 
     if (find.text('Данные для CRM').evaluate().isNotEmpty) {
       await snap(tester, '01-profile-setup');
     }
+  }
 
-    await settle(tester, 5);
+  testWidgets('capture store screenshots', (WidgetTester tester) async {
+    app.main();
+    await tester.pump();
+    await wait(tester, 12);
+
+    await loginIfNeeded(tester);
+
+    for (var i = 0; i < 24 && !hasNav(tester, 'Главная'); i++) {
+      await wait(tester, 1);
+    }
+
+    if (!hasNav(tester, 'Главная')) {
+      await snap(tester, '99-no-shell');
+      return;
+    }
+
+    await tapNav(tester, 'Главная');
+    await wait(tester, 2);
     await snap(tester, '02-home');
 
     for (final entry in [
@@ -68,15 +96,11 @@ void main() {
       ('05-recommendations', 'Рекомендации'),
       ('07-chat', 'Чаты'),
     ]) {
-      final tab = find.text(entry.$2);
-      if (tab.evaluate().isEmpty) continue;
-      await tester.tap(tab);
-      await settle(tester, 5);
+      await tapNav(tester, entry.$2);
       await snap(tester, entry.$1);
     }
 
-    await tester.tap(find.text('Главная'));
-    await settle(tester, 4);
+    await tapNav(tester, 'Главная');
     final book = find.text('Записаться на сервис');
     if (book.evaluate().isNotEmpty) {
       final scrollables = find.byType(Scrollable);
@@ -84,7 +108,7 @@ void main() {
         await tester.scrollUntilVisible(book.first, 200, scrollable: scrollables.first);
       }
       await tester.tap(book.first);
-      await settle(tester, 5);
+      await wait(tester, 5);
       await snap(tester, '04-book');
     }
   });

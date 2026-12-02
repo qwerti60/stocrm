@@ -109,6 +109,7 @@ class _Item extends StatelessWidget {
     }
     return Expanded(
       child: InkWell(
+        key: ValueKey('nav_$label'),
         onTap: onTap,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
