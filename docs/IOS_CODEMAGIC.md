@@ -4,7 +4,10 @@
 
 **Запуск:** [Codemagic](https://codemagic.io) → репозиторий `stocrm` → **Start new build** → ветка `master`, workflow **iOS TestFlight**. Номер билда на машине Codemagic поднимается автоматически (максимум из ASC/TestFlight + `pubspec` + `+`).
 
-**Скриншоты для App Store:** workflow **Store screenshots (App Store 6.7")** → в артефактах ZIP `screenshots/codemagic/ios-6.7/` (1290×2796). Локально: `bash scripts/build_codemagic_screenshots.sh`. Порядок загрузки в ASC — в `screenshots/codemagic/README.txt`.
+**Скриншоты для App Store (без PNG в git):** workflow **Capture iOS store screenshots** → `flutter drive` на **iOS Simulator**, кадры в артефактах `prototype/screenshots/ci/*.png`. Старый **Resize repo screenshots** только увеличивает Android-файлы из репозитория — не использовать для ASC.
+
+Локально (нужен Mac + Simulator):  
+`cd prototype && flutter drive --driver=test_driver/integration_test.dart --target=integration_test/capture_store_screenshots_test.dart --dart-define=API_BASE=http://45.81.33.7 -d iPhone`
 
 ## Ошибка `GET …/bundleIds/…/profiles returned 500`
 

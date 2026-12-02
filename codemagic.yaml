@@ -145,9 +145,52 @@ workflows:
         submit_to_testflight: false
         submit_to_app_store: false
 
-  # Артефакты для App Store Connect (6.7"). Без подписи, ~2 мин.
+  # Скриншоты с iOS Simulator (не из git). Скачать ZIP → prototype/screenshots/ci/
+  capture-ios-screenshots:
+    name: Capture iOS store screenshots
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    working_directory: prototype
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        API_BASE: http://45.81.33.7
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Install CocoaPods
+        script: cd ios && pod install
+      - name: Boot iOS Simulator
+        script: |
+          set -eux
+          xcrun simctl shutdown all || true
+          open -a Simulator
+          sleep 8
+          flutter devices
+      - name: Drive screenshot test
+        script: |
+          set -eux
+          rm -rf screenshots/ci
+          mkdir -p screenshots/ci
+          flutter drive \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/capture_store_screenshots_test.dart \
+            --dart-define=API_BASE="$API_BASE" \
+            -d iPhone
+          ls -la screenshots/ci/
+      - name: Export to CM
+        script: |
+          if [ -n "${CM_EXPORT_DIR:-}" ]; then
+            cp -R screenshots/ci "${CM_EXPORT_DIR}/ios-store-screenshots"
+          fi
+    artifacts:
+      - screenshots/ci/*.png
+
+  # Устаревший: апскейл Android PNG из git. Используйте capture-ios-screenshots.
   store-screenshots:
-    name: Store screenshots (App Store 6.7")
+    name: Resize repo screenshots (legacy)
     instance_type: mac_mini_m2
     max_build_duration: 15
     scripts:

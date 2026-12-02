@@ -1,9 +1,11 @@
 .env
 server/.env
 **/.venv/
+.tmp-docx-venv/
 **/__pycache__/
 *.pyc
 .DS_Store
+prototype/screenshots/ci/
 prototype/build/
 prototype/.dart_tool/
 dist/*.apk
