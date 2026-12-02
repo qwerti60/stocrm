@@ -144,3 +144,21 @@ workflows:
         # Upload + TestFlight — в шаге «Publish to TestFlight (retries)» (повторы при ASC API 500).
         submit_to_testflight: false
         submit_to_app_store: false
+
+  # Артефакты для App Store Connect (6.7"). Без подписи, ~2 мин.
+  store-screenshots:
+    name: Store screenshots (App Store 6.7")
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    scripts:
+      - name: Resize screenshots for App Store
+        script: |
+          set -eux
+          bash scripts/build_codemagic_screenshots.sh
+          if [ -n "${CM_EXPORT_DIR:-}" ]; then
+            mkdir -p "$CM_EXPORT_DIR/store-screenshots"
+            cp -R screenshots/codemagic "$CM_EXPORT_DIR/store-screenshots/"
+          fi
+    artifacts:
+      - screenshots/codemagic/**/*
+      - screenshots/codemagic/README.txt

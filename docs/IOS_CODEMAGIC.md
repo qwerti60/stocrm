@@ -4,6 +4,8 @@
 
 **Запуск:** [Codemagic](https://codemagic.io) → репозиторий `stocrm` → **Start new build** → ветка `master`, workflow **iOS TestFlight**. Номер билда на машине Codemagic поднимается автоматически (максимум из ASC/TestFlight + `pubspec` + `+`).
 
+**Скриншоты для App Store:** workflow **Store screenshots (App Store 6.7")** → в артефактах ZIP `screenshots/codemagic/ios-6.7/` (1290×2796). Локально: `bash scripts/build_codemagic_screenshots.sh`. Порядок загрузки в ASC — в `screenshots/codemagic/README.txt`.
+
 ## Ошибка `GET …/bundleIds/…/profiles returned 500`
 
 Это **сбой на стороне Apple** (App Store Connect API), не ошибка проекта.
