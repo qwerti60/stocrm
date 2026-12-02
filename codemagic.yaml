@@ -166,9 +166,25 @@ workflows:
         script: |
           set -eux
           xcrun simctl shutdown all || true
-          open -a Simulator
-          sleep 8
+          flutter emulators
+          flutter emulators --launch apple_ios_simulator
+          SIM_APP="/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"
+          if [ -d "$SIM_APP" ]; then
+            open "$SIM_APP" || true
+          fi
+          for i in $(seq 1 20); do
+            flutter devices | grep -Eqi 'ios|iphone|simulator' && break
+            sleep 3
+          done
           flutter devices
+          if ! flutter devices | grep -Eqi 'ios|iphone|simulator'; then
+            UDID=$(xcrun simctl list devices available | grep -Ei 'iPhone (1[5-9]|[2-9][0-9])' | head -1 | sed -n 's/.*(\([A-F0-9-]*\)).*/\1/p')
+            if [ -n "$UDID" ]; then
+              xcrun simctl boot "$UDID" || true
+              xcrun simctl bootstatus "$UDID" -b
+            fi
+            flutter devices
+          fi
       - name: Drive screenshot test
         script: |
           set -eux
