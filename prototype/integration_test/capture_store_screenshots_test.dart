@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:stocrm_mobile_app/main.dart' as app;
 
-/// Проходит основные экраны и снимает кадры на iOS Simulator (для Codemagic).
-/// Код OTP: 1234 · телефон по умолчанию на экране входа.
+/// Скрины для Codemagic. Вход делает приложение при SCREENSHOT_TEST=true (main.dart).
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -20,7 +19,6 @@ void main() {
     await binding.takeScreenshot(name);
   }
 
-  /// pumpAndSettle ломается на бесконечных анимациях (карусель на главной).
   Future<void> wait(WidgetTester tester, [int seconds = 4]) async {
     for (var i = 0; i < seconds * 2; i++) {
       await tester.pump(const Duration(milliseconds: 500));
@@ -38,46 +36,12 @@ void main() {
     await wait(tester, 3);
   }
 
-  Future<void> loginIfNeeded(WidgetTester tester) async {
-    if (find.text('В приложение').evaluate().isNotEmpty) {
-      await snap(tester, '00-shorts');
-      await tester.tap(find.text('В приложение'));
-      await wait(tester, 6);
-    }
-
-    if (find.text('Вход и регистрация').evaluate().isNotEmpty) {
-      await snap(tester, '01-auth');
-    }
-
-    final continueBtn = find.widgetWithText(FilledButton, 'Продолжить');
-    if (continueBtn.evaluate().isNotEmpty) {
-      await tester.tap(continueBtn);
-      await wait(tester, 12);
-    }
-
-    if (find.text('Войти').evaluate().isNotEmpty) {
-      final fields = find.byType(TextField);
-      if (fields.evaluate().isNotEmpty) {
-        await tester.enterText(fields.last, '1234');
-      }
-      await snap(tester, '01-auth-otp');
-      await tester.tap(find.text('Войти'));
-      await wait(tester, 18);
-    }
-
-    if (find.text('Данные для CRM').evaluate().isNotEmpty) {
-      await snap(tester, '01-profile-setup');
-    }
-  }
-
   testWidgets('capture store screenshots', (WidgetTester tester) async {
     app.main();
     await tester.pump();
-    await wait(tester, 12);
+    await wait(tester, 6);
 
-    await loginIfNeeded(tester);
-
-    for (var i = 0; i < 24 && !hasNav(tester, 'Главная'); i++) {
+    for (var i = 0; i < 90 && !hasNav(tester, 'Главная'); i++) {
       await wait(tester, 1);
     }
 
@@ -87,7 +51,7 @@ void main() {
     }
 
     await tapNav(tester, 'Главная');
-    await wait(tester, 2);
+    await wait(tester, 3);
     await snap(tester, '02-home');
 
     for (final entry in [

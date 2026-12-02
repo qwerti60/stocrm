@@ -26,6 +26,33 @@ import 'package:stocrm_mobile_app/push_permissions.dart';
 import 'package:stocrm_mobile_app/theme.dart';
 import 'package:stocrm_mobile_app/widgets/fit_bottom_bar.dart';
 
+/// Codemagic / integration_test: OTP без UI (телефон 9139142994, код 1234).
+const _kScreenshotTest = String.fromEnvironment('SCREENSHOT_TEST') == 'true';
+
+Future<void> _screenshotAutoLogin(MockStore store) async {
+  store.finishShorts();
+  if (store.loggedIn && !store.needProfile) {
+    return;
+  }
+  const phone = '9139142994';
+  try {
+    await store.requestOtp(phone);
+    await store.loginRemote(phone, '1234');
+    if (store.needProfile) {
+      await store.saveProfileRemote(
+        lastName: 'Тест',
+        firstName: 'Скрин',
+        middleName: '',
+        birthday: DateTime(1990, 6, 15),
+      );
+    }
+  } catch (_) {
+    store.login('+7 913 914-29-94');
+    store.crmLive = false;
+    store.finishShorts();
+  }
+}
+
 @pragma('vm:entry-point')
 Future<void> _firebaseBackground(RemoteMessage message) async {
   await Firebase.initializeApp();
@@ -118,7 +145,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     store.addListener(_onStore);
-    store.bootstrap().whenComplete(() {
+    store.bootstrap().whenComplete(() async {
+      if (_kScreenshotTest) {
+        await _screenshotAutoLogin(store);
+      }
       if (mounted) setState(() => booting = false);
     });
   }
