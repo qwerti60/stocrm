@@ -196,6 +196,7 @@ workflows:
             --target=integration_test/capture_store_screenshots_test.dart \
             --dart-define=API_BASE="$API_BASE" \
             --dart-define=SCREENSHOT_TEST=true \
+            --dart-define=SCREENSHOT_EMAIL=admin@qwerti.ru \
             -d iPhone
           ls -la screenshots/ci/
       - name: Export to CM

@@ -28,6 +28,7 @@ import 'package:stocrm_mobile_app/widgets/fit_bottom_bar.dart';
 
 /// Codemagic / integration_test: OTP без UI (телефон 9139142994, код 1234).
 const _kScreenshotTest = String.fromEnvironment('SCREENSHOT_TEST') == 'true';
+const _screenshotEmail = String.fromEnvironment('SCREENSHOT_EMAIL', defaultValue: 'admin@qwerti.ru');
 
 Future<void> _screenshotAutoLogin(MockStore store) async {
   store.finishShorts();
@@ -36,8 +37,8 @@ Future<void> _screenshotAutoLogin(MockStore store) async {
   }
   const phone = '9139142994';
   try {
-    await store.requestOtp(phone).timeout(const Duration(seconds: 30));
-    await store.loginRemote(phone, '1234').timeout(const Duration(seconds: 30));
+    await store.requestOtp(phone, email: _screenshotEmail).timeout(const Duration(seconds: 30));
+    await store.loginRemote(phone, '1234', email: _screenshotEmail).timeout(const Duration(seconds: 30));
     if (store.needProfile) {
       await store
           .saveProfileRemote(
