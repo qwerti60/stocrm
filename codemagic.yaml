@@ -189,19 +189,9 @@ workflows:
         script: |
           set -eux
           curl -sS --max-time 20 "$API_BASE/health" || { echo "BFF недоступен с Codemagic: $API_BASE" >&2; exit 1; }
-          DEVICE_ID="$(flutter devices --machine | python3 -c "
-import json,sys
-for d in json.load(sys.stdin):
-    if not d.get('emulator'):
-        continue
-    pid = (d.get('platform') or '').lower()
-    name = (d.get('name') or '').lower()
-    if 'ios' in pid or 'iphone' in name:
-        print(d['id'])
-        break
-" 2>/dev/null || true)"
+          DEVICE_ID="$(xcrun simctl list devices booted | sed -n 's/.*(\([A-F0-9-]*\)) (Booted).*/\1/p' | head -1)"
           if [ -z "$DEVICE_ID" ]; then
-            DEVICE_ID="$(xcrun simctl list devices booted | sed -n 's/.*(\([A-F0-9-]*\)) (Booted).*/\1/p' | head -1)"
+            DEVICE_ID="$(xcrun simctl list devices available | grep -Ei 'iPhone (1[5-9]|[2-9][0-9])' | head -1 | sed -n 's/.*(\([A-F0-9-]*\)).*/\1/p')"
           fi
           echo "Using iOS simulator: ${DEVICE_ID:-iPhone}"
           rm -rf screenshots/ci
