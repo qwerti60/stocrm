@@ -188,6 +188,7 @@ workflows:
       - name: Drive screenshot test
         script: |
           set -eux
+          curl -sS --max-time 20 "$API_BASE/health" || { echo "BFF недоступен с Codemagic: $API_BASE" >&2; exit 1; }
           rm -rf screenshots/ci
           mkdir -p screenshots/ci
           flutter drive \

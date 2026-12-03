@@ -41,7 +41,7 @@ void main() {
     await tester.pump();
     await wait(tester, 6);
 
-    for (var i = 0; i < 90 && !hasNav(tester, 'Главная'); i++) {
+    for (var i = 0; i < 120 && !hasNav(tester, 'Главная'); i++) {
       await wait(tester, 1);
     }
 

@@ -36,15 +36,17 @@ Future<void> _screenshotAutoLogin(MockStore store) async {
   }
   const phone = '9139142994';
   try {
-    await store.requestOtp(phone);
-    await store.loginRemote(phone, '1234');
+    await store.requestOtp(phone).timeout(const Duration(seconds: 30));
+    await store.loginRemote(phone, '1234').timeout(const Duration(seconds: 30));
     if (store.needProfile) {
-      await store.saveProfileRemote(
-        lastName: 'Тест',
-        firstName: 'Скрин',
-        middleName: '',
-        birthday: DateTime(1990, 6, 15),
-      );
+      await store
+          .saveProfileRemote(
+            lastName: 'Тест',
+            firstName: 'Скрин',
+            middleName: '',
+            birthday: DateTime(1990, 6, 15),
+          )
+          .timeout(const Duration(seconds: 30));
     }
   } catch (_) {
     store.login('+7 913 914-29-94');

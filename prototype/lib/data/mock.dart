@@ -13,6 +13,8 @@ import 'package:stocrm_mobile_app/app_badge.dart';
 import 'package:stocrm_mobile_app/local_push.dart';
 import 'package:stocrm_mobile_app/data/api.dart';
 
+const _kScreenshotTest = String.fromEnvironment('SCREENSHOT_TEST') == 'true';
+
 class Vehicle {
   Vehicle({
     required this.id,
@@ -742,6 +744,14 @@ class MockStore extends ChangeNotifier {
     foundInCrm = crmContactId != null;
   }
 
+  Future<void> afterLoginReady() async {
+    if (_kScreenshotTest) {
+      startPolling();
+      return;
+    }
+    await postLoginBootstrap();
+  }
+
   Future<void> postLoginBootstrap() async {
     startPolling();
     await Future.wait([
@@ -779,7 +789,7 @@ class MockStore extends ChangeNotifier {
     needProfile = me['need_profile'] == true;
     notifyListeners();
     if (!needProfile) {
-      await postLoginBootstrap();
+      await afterLoginReady();
     }
   }
 
@@ -801,7 +811,7 @@ class MockStore extends ChangeNotifier {
     notifyListeners();
     await _persist();
     if (!needProfile) {
-      await postLoginBootstrap();
+      await afterLoginReady();
     }
   }
 
@@ -1396,9 +1406,11 @@ class MockStore extends ChangeNotifier {
       if (crmLive) recommendations = [];
       notifyListeners();
       if (!needProfile) {
-        await postLoginBootstrap();
+        await afterLoginReady();
       }
-      await syncWidget();
+      if (!_kScreenshotTest) {
+        await syncWidget();
+      }
     } catch (_) {
       api.token = null;
       loggedIn = false;
