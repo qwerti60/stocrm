@@ -155,6 +155,33 @@ def digits_phone(raw: str) -> str:
     raise HTTPException(400, "Нужен номер РФ, 10 цифр после +7")
 
 
+def _otp_dev_bypass_ok(phone: str, code: str) -> bool:
+    want = (settings.dev_otp_code or "1234").strip()
+    if code.strip() != want:
+        return False
+    raw = (settings.otp_dev_phones or "").strip()
+    if not raw:
+        return False
+    allowed: set[str] = set()
+    for part in raw.replace(";", ",").split(","):
+        p = part.strip()
+        if not p:
+            continue
+        try:
+            allowed.add(digits_phone(p))
+        except HTTPException:
+            continue
+    return phone in allowed
+
+
+def _otp_code_ok(phone: str, submitted: str, pending: dict[str, Any] | None) -> bool:
+    code = submitted.strip()
+    got = (pending or {}).get("code") if isinstance(pending, dict) else None
+    if got and got == code:
+        return True
+    return _otp_dev_bypass_ok(phone, code)
+
+
 def require_user(authorization: str | None) -> dict[str, Any]:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Нет сессии")
@@ -719,12 +746,33 @@ def _pick_contact_field(data: dict[str, Any], *keys: str) -> str:
     return ""
 
 
+def _crm_flat_field(info: dict[str, Any] | None, field: str) -> str:
+    struct = (info or {}).get("STRUCTURIZED")
+    if not isinstance(struct, dict):
+        return ""
+    flat = struct.get("FLAT")
+    if not isinstance(flat, dict):
+        return ""
+    block = flat.get(field)
+    if not isinstance(block, dict):
+        return ""
+    val = block.get("VALUE")
+    if val in (None, False, "", 0, "0"):
+        return ""
+    return str(val).strip()
+
+
 def _profile_from_crm(contact: dict[str, Any] | None, info: dict[str, Any] | None = None) -> dict[str, Any]:
     merged = {**(contact or {}), **(info or {})}
-    last_name = _pick_contact_field(merged, "LAST_NAME", "LASTNAME", "SURNAME")
-    first_name = _pick_contact_field(merged, "FIRST_NAME", "FIRSTNAME")
-    middle_name = _pick_contact_field(merged, "MIDDLE_NAME", "MIDDLENAME", "SECONDNAME", "PATRONYMIC")
-    birthday = _pick_contact_field(merged, "BIRTHDAY", "BIRTH_DATE", "DATE_OF_BIRTH", "BIRTHDATE")
+    last_name = _pick_contact_field(merged, "LAST_NAME", "LASTNAME", "SURNAME") or _crm_flat_field(info, "SURNAME")
+    first_name = _pick_contact_field(merged, "FIRST_NAME", "FIRSTNAME") or _crm_flat_field(info, "FIRSTNAME")
+    middle_name = (
+        _pick_contact_field(merged, "MIDDLE_NAME", "MIDDLENAME", "SECONDNAME", "PATRONYMIC")
+        or _crm_flat_field(info, "MIDDLENAME")
+    )
+    birthday = _pick_contact_field(merged, "BIRTHDAY", "BIRTH_DATE", "DATE_OF_BIRTH", "BIRTHDATE", "DOB") or _crm_flat_field(
+        info, "DOB"
+    )
     if birthday and len(birthday) >= 10 and birthday[4:5] == "-" and birthday[7:8] == "-":
         try:
             birthday = datetime.strptime(birthday[:10], "%Y-%m-%d").strftime("%d.%m.%Y")
@@ -827,14 +875,17 @@ def _issue_otp(phone: str, email: str, contact: dict[str, Any] | None, *, is_new
         "is_new": is_new,
         "created": int(datetime.now().timestamp()),
     }
-    hint = None if mailed else "SMTP не задан — код 1234. Письмо уйдёт, когда пропишете SMTP_* в .env"
+    if mailed:
+        hint = "Код отправлен на email. Фиксированный 1234 не действует (кроме номеров из OTP_DEV_PHONES на сервере)."
+    else:
+        hint = f"SMTP не задан — код {settings.dev_otp_code}. Письмо уйдёт, когда пропишете SMTP_* в .env"
     return {
         "status": "sent",
         "channel": "email",
         "email_masked": mask_email(email),
         "found_in_crm": contact is not None,
         "is_new": is_new,
-        **({"hint": hint} if hint else {}),
+        "hint": hint,
     }
 
 
@@ -886,8 +937,11 @@ def otp_request(body: PhoneIn) -> dict[str, Any]:
 def otp_confirm(body: OtpIn) -> dict[str, Any]:
     phone = digits_phone(body.phone)
     pending = otp_box.get(phone)
-    got = (pending or {}).get("code") if isinstance(pending, dict) else pending
-    if got != body.code.strip():
+    pending_dict = pending if isinstance(pending, dict) and pending else None
+    code = body.code.strip()
+    if not _otp_code_ok(phone, code, pending_dict):
+        if not pending_dict and not _otp_dev_bypass_ok(phone, code):
+            raise HTTPException(400, "Сначала запросите код (истёк или сервер перезапускался)")
         raise HTTPException(400, "Неверный код")
     contact, crm_email, crm_error = _lookup_contact(phone)
     email = (pending or {}).get("email") if isinstance(pending, dict) else None
@@ -980,14 +1034,12 @@ def me_profile(body: ProfileIn, authorization: str | None = Header(default=None)
     first = body.first_name.strip()
     if not last or not first:
         raise HTTPException(400, "Укажите фамилию и имя")
-    birthday_crm = ""
-    if body.birthday.strip():
-        try:
-            birthday_crm = datetime.strptime(body.birthday.strip()[:10], "%Y-%m-%d").strftime("%d.%m.%Y")
-        except ValueError:
-            raise HTTPException(400, "Дата рождения в формате ГГГГ-ММ-ДД") from None
-    else:
+    if not body.birthday.strip():
         raise HTTPException(400, "Укажите дату рождения")
+    try:
+        birthday_crm = datetime.strptime(body.birthday.strip()[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(400, "Дата рождения в формате ГГГГ-ММ-ДД") from None
     try:
         stocrm.contact_update_profile(
             int(cid),
@@ -1002,7 +1054,17 @@ def me_profile(body: ProfileIn, authorization: str | None = Header(default=None)
     user["name"] = display
     contact = user.get("contact") if isinstance(user.get("contact"), dict) else {}
     if isinstance(contact, dict):
-        contact = {**contact, "LAST_NAME": last, "FIRST_NAME": first, "MIDDLE_NAME": body.middle_name.strip(), "TITLE": display}
+        contact = {
+            **contact,
+            "SURNAME": last,
+            "LAST_NAME": last,
+            "FIRSTNAME": first,
+            "FIRST_NAME": first,
+            "MIDDLENAME": body.middle_name.strip(),
+            "MIDDLE_NAME": body.middle_name.strip(),
+            "DOB": birthday_crm,
+            "TITLE": display,
+        }
         user["contact"] = contact
     if token:
         sessions[token] = user
@@ -1039,8 +1101,7 @@ def me_email_confirm(body: OtpIn, authorization: str | None = Header(default=Non
     token = authorization.split(" ", 1)[1].strip() if authorization else ""
     phone = digits_phone(body.phone) or str(user.get("phone") or "")
     pending = otp_box.get(phone)
-    got = (pending or {}).get("code") if isinstance(pending, dict) else pending
-    if got != body.code.strip():
+    if not _otp_code_ok(phone, body.code.strip(), pending if isinstance(pending, dict) else None):
         raise HTTPException(400, "Неверный код")
     try:
         email = valid_email((body.email or pending.get("email") if isinstance(pending, dict) else "") or user.get("email") or "")

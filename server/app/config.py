@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     stocrm_booking_responsible_id: int | None = None
     stocrm_manager_phone: str = "+7 (982) 920-92-23"
     dev_otp_code: str = "1234"
+    # Через запятую: для этих телефонов DEV_OTP_CODE принимается даже при включённом SMTP (Codemagic, тест).
+    otp_dev_phones: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

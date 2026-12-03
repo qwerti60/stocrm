@@ -33,12 +33,13 @@ const _screenshotEmail = String.fromEnvironment('SCREENSHOT_EMAIL', defaultValue
 Future<void> _screenshotAutoLogin(MockStore store) async {
   store.finishShorts();
   if (store.loggedIn && !store.needProfile) {
+    store.notifyListeners();
     return;
   }
   const phone = '9139142994';
   try {
-    await store.requestOtp(phone, email: _screenshotEmail).timeout(const Duration(seconds: 30));
-    await store.loginRemote(phone, '1234', email: _screenshotEmail).timeout(const Duration(seconds: 30));
+    await store.requestOtp(phone, email: _screenshotEmail).timeout(const Duration(seconds: 45));
+    await store.loginRemote(phone, '1234', email: _screenshotEmail).timeout(const Duration(seconds: 45));
     if (store.needProfile) {
       await store
           .saveProfileRemote(
@@ -47,13 +48,15 @@ Future<void> _screenshotAutoLogin(MockStore store) async {
             middleName: '',
             birthday: DateTime(1990, 6, 15),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
     }
   } catch (_) {
     store.login('+7 913 914-29-94');
+    store.needProfile = false;
     store.crmLive = false;
     store.finishShorts();
   }
+  store.notifyListeners();
 }
 
 @pragma('vm:entry-point')
@@ -93,6 +96,11 @@ Future<void> _setupPushPermissions() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (_kScreenshotTest) {
+    await initializeDateFormatting('ru');
+    runApp(const DriveStoApp());
+    return;
+  }
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
     await ensureIosNotificationRegistration();
   }
@@ -303,6 +311,7 @@ class _ShellScreenState extends State<ShellScreen> {
 
     final unread = store.unreadNotes.length;
     final shell = Scaffold(
+      key: const ValueKey('app_shell'),
       backgroundColor: vagSurface,
       body: Column(
         children: [

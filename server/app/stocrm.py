@@ -240,18 +240,19 @@ class StoCrm:
         middle_name: str = "",
         birthday: str = "",
     ) -> Any:
+        """STOCRM contact/update — только FLAT (SURNAME, FIRSTNAME, …), см. WIKI-A-645."""
         title = " ".join(x for x in (last_name, first_name, middle_name) if x.strip())
-        payload: dict[str, Any] = {
-            "CONTACT_ID": int(contact_id),
-            "LAST_NAME": last_name.strip(),
-            "FIRST_NAME": first_name.strip(),
+        flat: dict[str, str] = {
+            "SURNAME": last_name.strip(),
+            "FIRSTNAME": first_name.strip(),
             "TITLE": title[:200],
         }
         if middle_name.strip():
-            payload["MIDDLE_NAME"] = middle_name.strip()
-        if birthday.strip():
-            payload["BIRTHDAY"] = birthday.strip()
-        return self.call("contact/update", payload)
+            flat["MIDDLENAME"] = middle_name.strip()
+        dob = (birthday or "").strip()[:10]
+        if dob:
+            flat["DOB"] = dob
+        return self.call("contact/update", {"CONTACT_ID": int(contact_id), "FLAT": flat})
 
     def contact_set_email(self, contact_id: int, email: str) -> Any:
         email = email.strip().lower()

@@ -9,7 +9,7 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    if (!kIsWeb) {
       await binding.convertFlutterSurfaceToImage();
     }
   });
@@ -25,8 +25,9 @@ void main() {
     }
   }
 
-  bool hasNav(WidgetTester tester, String label) {
-    return find.byKey(ValueKey('nav_$label')).evaluate().isNotEmpty;
+  bool shellReady(WidgetTester tester) {
+    return find.byKey(const ValueKey('app_shell')).evaluate().isNotEmpty ||
+        find.byKey(const ValueKey('nav_Главная')).evaluate().isNotEmpty;
   }
 
   Future<void> tapNav(WidgetTester tester, String label) async {
@@ -39,15 +40,18 @@ void main() {
   testWidgets('capture store screenshots', (WidgetTester tester) async {
     app.main();
     await tester.pump();
-    await wait(tester, 6);
+    await wait(tester, 4);
 
-    for (var i = 0; i < 120 && !hasNav(tester, 'Главная'); i++) {
+    for (var i = 0; i < 200 && !shellReady(tester); i++) {
       await wait(tester, 1);
+      if (i == 30 || i == 90) {
+        await snap(tester, '98-wait-$i');
+      }
     }
 
-    if (!hasNav(tester, 'Главная')) {
+    if (!shellReady(tester)) {
       await snap(tester, '99-no-shell');
-      return;
+      fail('Shell not ready after ~3.5 min (boot/OTP/API). Check API_BASE and BFF from Codemagic.');
     }
 
     await tapNav(tester, 'Главная');

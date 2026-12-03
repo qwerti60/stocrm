@@ -37,6 +37,15 @@ install -m 644 "$ROOT/deploy/vagmarket-api.service" /etc/systemd/system/vagmarke
 rm -f /etc/nginx/sites-enabled/default
 install -m 644 "$ROOT/deploy/nginx-vagmarket.conf" /etc/nginx/sites-available/vagmarket
 ln -sfn /etc/nginx/sites-available/vagmarket /etc/nginx/sites-enabled/vagmarket
+mkdir -p /etc/nginx/ssl
+if [[ ! -f /etc/nginx/ssl/vagmarket-selfsigned.crt ]]; then
+  openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
+    -keyout /etc/nginx/ssl/vagmarket-selfsigned.key \
+    -out /etc/nginx/ssl/vagmarket-selfsigned.crt \
+    -subj "/CN=45.81.33.7" \
+    -addext "subjectAltName=IP:45.81.33.7"
+  chmod 600 /etc/nginx/ssl/vagmarket-selfsigned.key
+fi
 nginx -t
 systemctl daemon-reload
 systemctl enable --now vagmarket-api nginx

@@ -1388,6 +1388,17 @@ class MockStore extends ChangeNotifier {
 
   Future<void> bootstrap() async {
     final p = await SharedPreferences.getInstance();
+    if (_kScreenshotTest) {
+      shortsDone = true;
+      lastChatRead = 0;
+      api.token = null;
+      loggedIn = false;
+      needProfile = false;
+      crmLive = false;
+      await p.remove('token');
+      notifyListeners();
+      return;
+    }
     shortsDone = false;
     lastChatRead = p.getInt('lastChatRead') ?? 0;
     final token = p.getString('token');
