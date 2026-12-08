@@ -18,7 +18,7 @@
 1. **Перезапустить сборку** через 30–60 минут — чаще всего проходит со 2–3 попытки.
 2. В `codemagic.yaml` уже есть **6 попыток** `fetch-signing-files` с паузой 45 с и `--api-server-error-retries 8`.
 3. Если 500 держится сутки:
-   - [Developer → Profiles](https://developer.apple.com/account/resources/profiles/list) → создать **App Store** профиль для `ru.app72.stocrmMobileApp` (Push Notifications включены).
+   - [Developer → Profiles](https://developer.apple.com/account/resources/profiles/list) → создать **App Store** профиль для `ru.app72.vagmarket` (Push Notifications включены).
    - Загрузить `.mobileprovision` и сертификат в группу **`ios_signing`** в Codemagic (ручная подпись).
 4. Статус Apple: [developer.apple.com/system-status](https://developer.apple.com/system-status/).
 
@@ -34,11 +34,11 @@
 
 ## Team ID
 
-**`9D79UST58L`** — команда в [Apple Developer → Membership](https://developer.apple.com/account).
+**`9GWY643NV7`** — текущая команда. Bundle ID TestFlight: **`ru.app72.vagmarket`**. Старый `ru.app72.stocrmMobileApp` остаётся у команды `9D79UST58L`.
 
-- В Xcode: `DEVELOPMENT_TEAM = 9D79UST58L` (Signing & Capabilities).
-- В Codemagic группа **`ios_signing`**: distribution-сертификат и профили **этой** команды (после смены Team ID пересоздать или заново `fetch-signing-files --create`).
-- В Firebase при загрузке APNs-ключа **Team ID** тоже **`9D79UST58L`**, иначе FCM ответит `Invalid APNs credential`.
+- В Xcode: `DEVELOPMENT_TEAM = 9GWY643NV7`, `PRODUCT_BUNDLE_IDENTIFIER = ru.app72.vagmarket`.
+- В Codemagic интеграция App Store Connect и группа **`ios_signing`** должны быть от аккаунта команды **`9GWY643NV7`**. После смены команды заново `fetch-signing-files --create`.
+- APNs-ключ `.p8` создаётся в этой же команде. Старый ключ `Z53M239SM5` (команда `9D79UST58L`) для Firebase не подходит.
 
 ## `MISSING_EXPORT_COMPLIANCE` и «Failed to publish … beta review»
 
