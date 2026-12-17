@@ -13,7 +13,7 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final phoneCtrl = TextEditingController(text: '9139142994');
+  final phoneCtrl = TextEditingController();
   final emailCtrl = TextEditingController();
   final codeCtrl = TextEditingController();
   bool codeSent = false;
