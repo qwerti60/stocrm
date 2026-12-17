@@ -12,10 +12,12 @@ class StatusScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final df = DateFormat('d MMM, HH:mm', 'ru');
     final ready = store.visits.where((v) => v.isReady);
-    final current = visit ?? (ready.isEmpty ? store.nextVisit : ready.first);
-    final steps = (current?.steps.isNotEmpty == true) ? current!.steps : store.repairSteps;
+    final current = visit ?? (ready.isEmpty ? store.readinessVisit : ready.first);
+    final car = _carFor(store, current);
+    final works = (current?.works ?? const <String>[]).where((w) => !_noise(w)).toList();
+    final parts = (current?.parts ?? const <String>[]).where((w) => !_noise(w)).toList();
+    final when = current == null ? null : DateFormat('d MMMM, HH:mm', 'ru').format(current.when);
     return AppPageScaffold(
       store: store,
       title: 'Статус автомобиля',
@@ -30,86 +32,96 @@ class StatusScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    store.activeCar?.title ?? current?.carPlate ?? 'Авто из заявки',
+                    car?.title ?? ((current?.carPlate.trim().isNotEmpty ?? false) ? current!.carPlate : 'Автомобиль'),
                     style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
                   ),
-                  Text(store.activeCar?.plate ?? current?.carPlate ?? '', style: TextStyle(color: Colors.white.withValues(alpha: 0.85))),
-                  const SizedBox(height: 8),
+                  if (car != null && car.plate.trim().isNotEmpty)
+                    Text(car.plate, style: TextStyle(color: Colors.white.withValues(alpha: 0.85))),
+                  const SizedBox(height: 10),
                   Text(
-                    current == null
-                        ? 'Нет открытой заявки в CRM'
-                        : '${current.status} · ${current.branchName}',
-                    style: const TextStyle(color: Colors.white),
+                    _headline(current),
+                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                  if (current != null) ...[
+                  if (when != null) ...[
                     const SizedBox(height: 4),
-                    Text(
-                      DateFormat('d MMMM, HH:mm', 'ru').format(current.when),
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13),
-                    ),
+                    Text(when, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13)),
                   ],
-                  const SizedBox(height: 6),
-                  Text(
-                    current?.isReady == true ? 'Ваша машина готова!' : 'в работе  →  выполнено  →  машина готова',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
+                  if (current != null && current.branchName.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(current.branchName, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13)),
+                  ],
                 ],
               ),
             ),
           ),
-          if (current != null && current.canManageBooking) ...[
+          if (current != null && _isAppointment(current)) ...[
             const SizedBox(height: 12),
             BookingManageButtons(store: store, visit: current),
           ],
-          const SizedBox(height: 12),
-          Text(
-            store.crmLive
-                ? 'Статус из воронки 1097. Poller раз в ~90 сек. Push «Ваша машина готова!» при Выполнен / Успешно / готов раньше.'
-                : 'Смена статуса в STOCRM приходит в приложение. Для готовности — «Ваша машина готова!»',
-            style: const TextStyle(color: vagMuted, height: 1.35),
-          ),
-          if (current?.works.isNotEmpty == true) ...[
-            const SizedBox(height: 12),
-            Text('Работы: ${current!.works.join(', ')}', style: const TextStyle(color: vagMuted)),
-          ],
-          const SizedBox(height: 12),
-          ...steps.map((s) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(s.done ? Icons.check_circle : Icons.radio_button_unchecked, color: s.done ? Colors.white : vagRed),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Card(
-                      child: ListTile(
-                        title: Text(s.title, style: TextStyle(fontWeight: FontWeight.w700, color: s.done ? Colors.white : vagRed)),
-                        subtitle: Text(
-                          '${s.at.year > 1971 ? df.format(s.at) : ''}${s.detail != null ? '\n${s.detail}' : ''}'.trim(),
-                          style: const TextStyle(color: vagMuted),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-          if (store.crmLive) ...[
+          if (works.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text('Что делаем', style: TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: () async {
-                await store.testReadyPush();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ваша машина готова!')));
-                }
-              },
-              child: const Text('Проверить уведомление «машина готова»'),
-            ),
+            for (final line in works)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(line),
+              ),
+          ],
+          if (parts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Запчасти', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            for (final line in parts)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(line),
+              ),
           ],
         ],
       ),
     );
   }
+}
+
+Vehicle? _carFor(MockStore store, Visit? visit) {
+  final id = visit?.carProfileId;
+  if (id != null) {
+    for (final car in store.cars) {
+      if (int.tryParse(car.id) == id) return car;
+    }
+    return null;
+  }
+  if (visit == null) return store.activeCar;
+  final plate = visit.carPlate.trim().toLowerCase();
+  if (plate.isEmpty) return store.activeCar;
+  final matches = store.cars.where((car) => car.plate.trim().toLowerCase() == plate).toList();
+  return matches.length == 1 ? matches.first : null;
+}
+
+bool _isAppointment(Visit visit) {
+  final s = visit.status.toLowerCase();
+  return visit.canManageBooking && (visit.stage == 'booked' || s.contains('записан'));
+}
+
+bool _noise(String line) {
+  final n = line.toLowerCase();
+  return n.startsWith('сумма заказа') ||
+      n.startsWith('работы по сделке') ||
+      n.startsWith('оплата:') ||
+      n.startsWith('пробег:') ||
+      n.contains('состав работ в crm');
+}
+
+String _headline(Visit? visit) {
+  if (visit == null) return 'Сейчас машина не в сервисе';
+  final s = visit.status.toLowerCase();
+  if (s.contains('отказ') || s.contains('мусор') || s.contains('отмен')) return 'Заявка закрыта';
+  if (s.contains('готов') && !s.contains('успешн')) return 'Машина готова, можно забирать';
+  if (s.contains('выполнен') || s.contains('успешн')) return 'Работы выполнены';
+  if (s.contains('работ')) return 'Авто в работе';
+  if (s.contains('записан')) return 'Вы записаны';
+  if (s.contains('неразобр')) return 'Заявку получили. Сервис ещё не взял её в работу';
+  if (visit.status.trim().isEmpty) return 'Статус уточняется';
+  return visit.status.trim();
 }

@@ -1,11 +1,11 @@
 {
-    "name": "VAG Market",
-    "short_name": "VAG Market",
+    "name": "VAG MARKET",
+    "short_name": "VAG MARKET",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0B0B0D",
     "theme_color": "#E10613",
-    "description": "Сервис, запчасти, забота о VAG. Клиентское приложение VAG Market.",
+    "description": "Автосервис и автозапчасти. Клиентское приложение VAG Market.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

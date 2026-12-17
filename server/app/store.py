@@ -93,7 +93,7 @@ DEFAULT_POPULAR_SERVICES = [
 ]
 
 DEFAULT_SHORTS = [
-    {"id": "s1", "title": "Ваш VAG в надёжных руках", "subtitle": "Сервис · запчасти · забота о VAG", "url": "", "poster": ""},
+    {"id": "s1", "title": "Ваш VAG в надёжных руках", "subtitle": "Автосервис и автозапчасти", "url": "", "poster": ""},
     {"id": "s2", "title": "Машина готова!", "subtitle": "Push, когда статус в STOCRM сменится", "url": "", "poster": ""},
     {"id": "s3", "title": "Замена масла от 4 990 ₽", "subtitle": "Масло + фильтр + работа", "url": "", "poster": ""},
     {"id": "s4", "title": "Подбор запчастей по VIN", "subtitle": "Заявка уходит менеджеру в админку", "url": "", "poster": ""},
@@ -436,6 +436,15 @@ def promo_image_path(cid: str) -> Path | None:
     if not cid:
         return None
     for p in MEDIA.glob(f"{cid}.*"):
+        if p.is_file() and "-detail." not in p.name:
+            return p
+    return None
+
+
+def promo_detail_image_path(cid: str) -> Path | None:
+    if not cid:
+        return None
+    for p in MEDIA.glob(f"{cid}-detail.*"):
         if p.is_file():
             return p
     return None

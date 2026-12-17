@@ -98,8 +98,6 @@ IconData _icon(String key) {
       return Icons.tire_repair;
     case 'brake':
       return Icons.disc_full_outlined;
-    case 'body':
-      return Icons.car_crash_outlined;
     default:
       return Icons.build_outlined;
   }

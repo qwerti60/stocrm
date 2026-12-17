@@ -85,7 +85,7 @@ class AppTopBar extends StatelessWidget {
                     VagWordmark(size: 22, onDark: true),
                     SizedBox(height: 4),
                     Text(
-                      'СЕРВИС · ЗАПЧАСТИ · ЗАБОТА О VAG',
+                      'АВТОСЕРВИС И АВТОЗАПЧАСТИ',
                       style: TextStyle(color: Color(0xFFB0B0B5), fontSize: 8, letterSpacing: 0.6, fontWeight: FontWeight.w600),
                     ),
                   ],

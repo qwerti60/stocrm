@@ -20,6 +20,32 @@ _FONT_CANDIDATES = [
 ]
 
 
+def _pdf_rows(items: Any) -> list[str]:
+    rows: list[str] = []
+    for item in items or []:
+        if isinstance(item, str):
+            text = item.strip()
+        elif isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+            low = name.lower()
+            if low.startswith("оплата:") or low.startswith("пробег:") or "состав работ в crm" in low:
+                continue
+            bits = [name]
+            qty = item.get("qty")
+            if qty not in (None, "", 0):
+                unit = str(item.get("unit") or "").strip()
+                bits.append(f"{qty} {unit}".strip())
+            total = item.get("sum")
+            if total not in (None, "", 0):
+                bits.append(f"{total} ₽")
+            text = " · ".join(x for x in bits if x)
+        else:
+            text = str(item).strip()
+        if text and text not in rows:
+            rows.append(text)
+    return rows
+
+
 def _font() -> str:
     for p in _FONT_CANDIDATES:
         if p.is_file():
@@ -57,6 +83,10 @@ def work_order_pdf(offer: dict[str, Any]) -> bytes:
         f"Статус: {offer.get('status') or 'успешно реализовано'}",
         f"Сумма: {offer.get('sum') or '—'} ₽",
     ]
+    if offer.get("payment"):
+        lines.append(f"Оплата: {offer.get('payment')}")
+    if offer.get("mileage"):
+        lines.append(f"Пробег: {offer.get('mileage')} км")
     yy = y - 18 * mm
     for line in lines:
         c.drawString(16 * mm, yy, line)
@@ -66,7 +96,7 @@ def work_order_pdf(offer: dict[str, Any]) -> bytes:
     c.drawString(16 * mm, yy, "Работы")
     yy -= 7 * mm
     c.setFont(font, 10)
-    works = offer.get("works") or []
+    works = _pdf_rows(offer.get("works"))
     if not works:
         c.drawString(16 * mm, yy, "—")
         yy -= 6 * mm
@@ -77,7 +107,7 @@ def work_order_pdf(offer: dict[str, Any]) -> bytes:
             c.setFont(font, 10)
         c.drawString(16 * mm, yy, f"{i}. {item}")
         yy -= 6 * mm
-    parts = offer.get("parts") or []
+    parts = _pdf_rows(offer.get("parts"))
     if parts:
         yy -= 4 * mm
         c.setFont(font, 12)

@@ -44,7 +44,8 @@ class _VisitsScreenState extends State<VisitsScreen> {
   @override
   Widget build(BuildContext context) {
     final df = DateFormat('d MMM yyyy, HH:mm', 'ru');
-    final history = widget.store.history.where(_match).toList();
+    final history = widget.store.history.where(_match).toList()
+      ..sort((a, b) => b.when.compareTo(a.when));
     return AppPageScaffold(
       store: widget.store,
       title: 'Электронный сервисбук',
@@ -116,11 +117,25 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
     });
   }
 
-  Rect? _shareOrigin() {
+  Rect _shareOrigin() {
+    final bounds = MediaQuery.sizeOf(context);
     final box = _pdfKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return null;
-    final offset = box.localToGlobal(Offset.zero);
-    return offset & box.size;
+    if (box != null && box.hasSize && box.size.width > 1 && box.size.height > 1) {
+      final raw = box.localToGlobal(Offset.zero) & box.size;
+      // iOS rejects the share popover when the button sits below the root view,
+      // which happens for a button at the bottom of a scrolled page.
+      final maxBottom = bounds.height * 0.55;
+      if (raw.left >= 0 &&
+          raw.top >= 0 &&
+          raw.right <= bounds.width &&
+          raw.bottom <= maxBottom &&
+          raw.width > 0 &&
+          raw.height > 0) {
+        return raw;
+      }
+    }
+    final x = bounds.width <= 4 ? 1.0 : bounds.width / 2;
+    return Rect.fromLTWH(x, 80, 2, 2);
   }
 
   static final _money = NumberFormat.currency(locale: 'ru_RU', symbol: '₽', decimalDigits: 0);
@@ -193,7 +208,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             title: 'Работы',
             count: works.length,
             footerSum: worksTotal,
-            emptyHint: 'Список работ появится после синхронизации с CRM',
+            emptyHint: 'В этом заказ-наряде нет работ',
             child: works.isEmpty
                 ? null
                 : Column(
@@ -211,7 +226,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             title: 'Запчасти и материалы',
             count: parts.length,
             footerSum: partsTotal,
-            emptyHint: 'Запчасти не переданы через API — уточните у сервиса',
+            emptyHint: 'В этом заказ-наряде нет запчастей',
             child: parts.isEmpty
                 ? null
                 : Column(

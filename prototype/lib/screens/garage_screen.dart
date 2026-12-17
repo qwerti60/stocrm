@@ -9,6 +9,13 @@ import 'package:stocrm_mobile_app/theme.dart';
 import 'package:stocrm_mobile_app/widgets/app_page_scaffold.dart';
 import 'package:stocrm_mobile_app/widgets/shell_page_title.dart';
 
+String _garageReadinessTitle(Visit v) {
+  final s = v.status.toLowerCase();
+  if (s.contains('готов') || (v.isReady && !s.contains('успешн'))) return 'Машина готова';
+  if (v.stage == 'done' || s.contains('выполнен') || s.contains('успешн')) return 'Работы выполнены';
+  return 'Авто в работе';
+}
+
 class GarageScreen extends StatefulWidget {
   const GarageScreen({super.key, required this.store});
   final MockStore store;
@@ -39,7 +46,7 @@ class _GarageScreenState extends State<GarageScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    final next = store.nextVisit;
+    final next = store.readinessVisit;
     final cars = widget.store.cars.where((c) {
       if (q.isEmpty) return true;
       final s = '${c.make} ${c.model} ${c.plate} ${c.vin ?? ''}'.toLowerCase();
@@ -66,7 +73,7 @@ class _GarageScreenState extends State<GarageScreen> {
               color: vagRed.withValues(alpha: 0.08),
               child: ListTile(
                 leading: const Icon(Icons.build_circle_outlined, color: vagRed),
-                title: Text('Статус ремонта · ${next.status}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                title: Text(_garageReadinessTitle(next), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text('${next.serviceTitle} · ${DateFormat('d MMM, HH:mm', 'ru').format(next.when)}'),
                 trailing: const Icon(Icons.chevron_right, color: vagRed),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusScreen(store: store, visit: next))),
@@ -341,8 +348,8 @@ class _CarDetailScreenState extends State<CarDetailScreen> {
                   subtitle: Text(
                     'Сделка #${v.id} · ${DateFormat('d MMM yyyy', 'ru').format(v.when)} · ${v.branchName}'
                     '${v.mileage != null ? '\nПробег ${v.mileage} км' : ''}'
-                    '${v.works.isNotEmpty ? '\n${v.works.join(' · ')}' : ''}'
-                    '${v.parts.isNotEmpty ? '\nЗапчасти: ${v.parts.join(', ')}' : ''}',
+                    '${v.works.isNotEmpty ? '\n${v.works.take(4).join(' · ')}' : ''}'
+                    '${v.parts.isNotEmpty ? '\nЗапчасти: ${v.parts.take(4).join(', ')}' : ''}',
                   ),
                   trailing: Text(v.amount != null ? '${v.amount} ₽' : 'PDF', style: const TextStyle(color: vagRed, fontWeight: FontWeight.w700)),
                   onTap: () => Navigator.of(context).push(

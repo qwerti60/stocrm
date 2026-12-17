@@ -10,6 +10,7 @@ prototype/build/
 prototype/.dart_tool/
 dist/*.apk
 dist/DRIVE-STO*.apk
+dist/*.aab
 .tools/
 server/data/
 server/secrets/

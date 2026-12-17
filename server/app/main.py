@@ -4,6 +4,7 @@ import asyncio
 import re
 import secrets
 from datetime import date, datetime, timedelta, time
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -63,6 +64,7 @@ from app.store import (
     mark_campaign_sent,
     parse_phones,
     phones_from_table,
+    promo_detail_image_path,
     promo_image_path,
     put_session,
     save_garage_car,
@@ -253,6 +255,17 @@ def _car_visible(c: dict[str, Any], hidden: set[int]) -> bool:
     return True
 
 
+def _offer_mileage(o: dict[str, Any]) -> int | None:
+    raw = o.get("OFFER_MILEAGE") or o.get("CAR_MILEAGE")
+    if raw in (None, False, "", "0", 0):
+        return None
+    try:
+        value = int(float(str(raw).replace(",", ".").replace(" ", "")))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def _offer_car(o: dict[str, Any]) -> tuple[int | None, str, str]:
     car_id = int(o.get("CAR_PROFILE_ID") or o.get("CAR_ID") or 0) or None
     plate = str(o.get("LICENSE_PLATE") or o.get("CAR_NUMBER_FLAT") or "").strip()
@@ -260,12 +273,39 @@ def _offer_car(o: dict[str, Any]) -> tuple[int | None, str, str]:
     return car_id, plate, label
 
 
+def _unix_ts(value: Any) -> int | None:
+    if value in (None, False, "", "0", 0, "false", "False"):
+        return None
+    try:
+        number = int(float(str(value).replace(",", ".").strip()))
+    except (TypeError, ValueError):
+        return None
+    return number if number > 1_000_000_000 else None
+
+
+def _offer_moment(o: dict[str, Any]) -> tuple[int | None, int | None]:
+    """Дата визита: запись в календаре, иначе дата создания сделки в CRM."""
+    calendar = _unix_ts(o.get("CALENDAR_RECORD_DATE_FROM"))
+    opened = _unix_ts(o.get("OFFER_DATE_CREATE_FRONTEND_TIMESTAMP"))
+    closed = _unix_ts(o.get("OFFER_FIRST_COMPLETE_STATUS_DATE_FRONTEND_TIMESTAMP")) or _unix_ts(
+        o.get("OFFER_FIRST_FINAL_STATUS_FRONTEND_TIMESTAMP")
+    )
+    return calendar or opened or closed, calendar
+
+
+def _fmt_unix(value: Any) -> str:
+    number = value if isinstance(value, int) else _unix_ts(value)
+    if not number:
+        return ""
+    return datetime.fromtimestamp(number, ZoneInfo("Asia/Yekaterinburg")).strftime("%d.%m.%Y %H:%M")
+
+
 def _offer_fallback_lines(o: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """Если work/get_filtered пустой — хотя бы сумма/оплата/причина из карточки сделки."""
+    """Причина из карточки сделки. Сумму, оплату и пробег в списки работ и запчастей не кладём."""
     works: list[str] = []
     parts: list[str] = []
     reason = str(o.get("OFFER_REASON_TEXT") or "").strip()
-    if reason and reason not in ("-", "—"):
+    if reason and reason not in ("-", "—", "false", "False"):
         works.append(reason)
     tags = o.get("TAGS_FRONT")
     if isinstance(tags, list):
@@ -273,31 +313,6 @@ def _offer_fallback_lines(o: dict[str, Any]) -> tuple[list[str], list[str]]:
             s = str(t).strip()
             if s and s.lower() not in ("false", "none"):
                 parts.append(s[:160])
-    elif tags and str(tags) not in ("False", "None", "", "0"):
-        parts.append(str(tags)[:160])
-
-    def _money(key: str) -> float:
-        raw = o.get(key)
-        if raw in (None, False, ""):
-            return 0.0
-        try:
-            return float(str(raw).replace(",", ".").replace(" ", ""))
-        except ValueError:
-            return 0.0
-
-    wsum = _money("WORKS_SUM")
-    osum = _money("ORDERS_SUM") or _money("OFFER_SUM")
-    if wsum > 0:
-        works.append(f"Работы по сделке: {wsum:.0f} ₽")
-    elif osum > 0:
-        line = f"Сумма заказа: {osum:.2f} ₽".replace(".00 ₽", " ₽")
-        works.append(line)
-    pay = str(o.get("PAYMENT_STATUS") or "").strip()
-    if pay and pay.lower() not in ("false", "none", ""):
-        parts.append(f"Оплата: {pay}")
-    mileage = o.get("OFFER_MILEAGE") or o.get("CAR_MILEAGE")
-    if mileage and str(mileage) not in ("False", "None", "", "0"):
-        parts.append(f"Пробег: {mileage} км")
     return works, parts
 
 
@@ -313,8 +328,6 @@ def _merge_works_parts(
         w.extend(fw)
         if not p:
             p.extend(fp)
-    if not w and not p:
-        w.append("Состав работ в CRM не передан через API — уточните у сервиса.")
     return w, p
 
 
@@ -473,6 +486,10 @@ def _offer_out(
     successful = is_bonus_offer(status_id, title)
     service_book = is_service_book_offer(status_id, title)
     car_id, car_plate, car_label = _offer_car(o)
+    when, calendar = _offer_moment(o)
+    pay = str(o.get("PAYMENT_STATUS") or "").strip()
+    if pay.lower() in ("false", "none", ""):
+        pay = ""
     draft = {
         "id": o.get("OFFER_ID"),
         "status": title,
@@ -492,13 +509,15 @@ def _offer_out(
         "car_plate": car_plate,
         "branch": o.get("OFFER_CUSTOMER_NAME"),
         "branch_id": o.get("CUSTOMER_ID"),
-        "created": o.get("OFFER_DATE_CREATE_FRONTEND_TIMESTAMP"),
-        "calendar_from": o.get("CALENDAR_RECORD_DATE_FROM"),
-        "calendar_to": o.get("CALENDAR_RECORD_DATE_TO"),
+        "created": when,
+        "calendar_from": calendar,
+        "calendar_to": _unix_ts(o.get("CALENDAR_RECORD_DATE_TO")),
+        "payment": pay or None,
         "works": works or [],
         "parts": parts or [],
         "work_lines": work_lines or [],
         "part_lines": part_lines or [],
+        "mileage": _offer_mileage(o),
         "steps": _funnel_steps(status_id, title),
     }
     draft["modifiable"] = _booking_mutable(draft)
@@ -1272,8 +1291,17 @@ def visits(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         oid = int(o.get("OFFER_ID") or 0)
         w, p = _merge_works_parts(o, works.get(oid, []), parts.get(oid, []))
         mapped = _offer_out(o, w, p)
+        if _hide_unsorted_from_client(mapped):
+            continue
         out.append(_enrich_offer(mapped, cars))
+    out.sort(key=lambda row: int(row.get("created") or 0), reverse=True)
     return {"offers": out}
+
+
+def _hide_unsorted_from_client(mapped: dict[str, Any]) -> bool:
+    """Новая заявка «Неразобранное» живёт в CRM, но не как статус на главной и в гараже."""
+    status = str(mapped.get("status") or "").lower()
+    return "неразобр" in status
 
 
 def _visit_for_contact(contact_id: int, oid: int) -> dict[str, Any]:
@@ -1664,6 +1692,9 @@ def _match_car_row(cars: list[dict[str, Any]], *, car_title: str = "", vin: str 
 
 
 def _is_crm_recommendation_work(w: dict[str, Any]) -> bool:
+    status = str(w.get("OFFER_STATUS_NAME") or "").lower()
+    if any(x in status for x in ("мусор", "отказ", "не приехал")):
+        return False
     flag = w.get("IS_RECOMMENDATION_FLAG")
     if flag is True or str(flag).upper() in ("Y", "1", "TRUE"):
         return True
@@ -1760,6 +1791,8 @@ def promos_get() -> dict[str, Any]:
         row.setdefault("service_id", row.get("service_id") or "")
         if pid and promo_image_path(pid):
             row["image_url"] = f"/v1/promos/{pid}/image"
+        if pid and promo_detail_image_path(pid):
+            row["detail_image_url"] = f"/v1/promos/{pid}/detail"
         items.append(row)
     return {"items": items}
 
@@ -1767,6 +1800,14 @@ def promos_get() -> dict[str, Any]:
 @app.get("/v1/promos/{pid}/image")
 def promo_image(pid: str):
     path = promo_image_path(pid)
+    if not path:
+        raise HTTPException(404, "Нет картинки")
+    return FileResponse(path)
+
+
+@app.get("/v1/promos/{pid}/detail")
+def promo_detail_image(pid: str):
+    path = promo_detail_image_path(pid)
     if not path:
         raise HTTPException(404, "Нет картинки")
     return FileResponse(path)
@@ -1781,7 +1822,7 @@ def visit_pdf(oid: int, authorization: str | None = Header(default=None)):
     mapped = _visit_for_contact(int(cid), oid)
     if not mapped.get("service_book"):
         raise HTTPException(400, "PDF доступен только по закрытым успешным сделкам")
-    when = mapped.get("calendar_from") or mapped.get("created") or ""
+    when = _fmt_unix(mapped.get("calendar_from") or mapped.get("created"))
     pdf = work_order_pdf(
         {
             "id": oid,
@@ -1790,8 +1831,10 @@ def visit_pdf(oid: int, authorization: str | None = Header(default=None)):
             "branch": mapped.get("branch") or "",
             "status": mapped.get("status") or "",
             "sum": mapped.get("sum") or mapped.get("works_sum") or "",
-            "works": mapped.get("works") or [],
-            "parts": mapped.get("parts") or [],
+            "payment": mapped.get("payment") or "",
+            "mileage": mapped.get("mileage") or "",
+            "works": mapped.get("work_lines") or mapped.get("works") or [],
+            "parts": mapped.get("part_lines") or mapped.get("parts") or [],
         }
     )
     return Response(
@@ -1908,12 +1951,31 @@ def widget_get(authorization: str | None = Header(default=None)) -> dict[str, An
                 if mapped.get("is_history"):
                     continue
                 open_ones.append(mapped)
-            ready = [x for x in open_ones if x.get("is_ready")]
-            if ready:
-                state, title, subtitle, screen = "ready", "Машина готова", str(ready[0].get("status") or "заберите авто"), "status"
-            elif open_ones:
-                cur = open_ones[0]
-                state, title, subtitle, screen = "service", "Авто в сервисе", str(cur.get("status") or "в работе"), "status"
+            def _kind(mapped: dict[str, Any]) -> str | None:
+                status = str(mapped.get("status") or "").lower()
+                stage = str(mapped.get("stage") or "")
+                if any(x in status for x in ("неразобр", "отказ", "мусор", "отмен")):
+                    return None
+                if stage == "work" or "работ" in status:
+                    return "work"
+                if "готов" in status or (mapped.get("is_ready") and "успешн" not in status):
+                    return "ready"
+                if stage == "done" or "выполнен" in status or "успешн" in status:
+                    created = int(mapped.get("created") or 0)
+                    if created and datetime.now().timestamp() - created <= 18 * 3600:
+                        return "done"
+                return None
+
+            ranked = [(k, x) for x in open_ones if (k := _kind(x))]
+            ranked.sort(key=lambda item: {"ready": 0, "done": 1, "work": 2}[item[0]])
+            if ranked:
+                kind, cur = ranked[0]
+                if kind == "ready":
+                    state, title, subtitle, screen = "ready", "Машина готова", str(cur.get("status") or "можно забирать"), "status"
+                elif kind == "done":
+                    state, title, subtitle, screen = "ready", "Работы выполнены", str(cur.get("status") or "выполнен"), "status"
+                else:
+                    state, title, subtitle, screen = "service", "Авто в работе", str(cur.get("status") or "в работе"), "status"
             else:
                 cars = stocrm.cars_by_contact(cid)
                 for c in cars:

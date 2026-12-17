@@ -18,7 +18,7 @@ class BrandShort {
 const brandShorts = [
   BrandShort(
     title: 'Ваш VAG в надёжных руках',
-    subtitle: 'Сервис · запчасти · забота о VAG',
+    subtitle: 'Автосервис и автозапчасти',
     gradient: [Color(0xFF1A0508), Color(0xFFE10613)],
   ),
   BrandShort(

@@ -172,8 +172,7 @@ class _HeroWordmark extends StatelessWidget {
           letterSpacing: 0.3,
         ),
         children: const [
-          TextSpan(text: 'VAG ', style: TextStyle(color: Colors.white)),
-          TextSpan(text: 'MARKET', style: TextStyle(color: vagRed)),
+          TextSpan(text: 'VAG MARKET', style: TextStyle(color: vagRed)),
         ],
       ),
     );

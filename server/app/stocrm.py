@@ -44,17 +44,20 @@ def _money_field(row: dict[str, Any], *keys: str) -> float | None:
 
 def _work_line_out(w: dict[str, Any]) -> dict[str, Any] | None:
     name = str(
-        w.get("DESCRIPTION")
-        or w.get("TITLE")
+        w.get("TITLE")
         or w.get("DOCUMENT_TITLE")
+        or w.get("INVERTED_TITLE")
+        or w.get("DESCRIPTION")
         or w.get("NAME")
         or w.get("WORK_NAME")
         or w.get("WORK_OBJECT_NAME")
         or ""
     ).strip()
+    if name.lower() in ("false", "none", "null"):
+        name = ""
     if not name:
         return None
-    qty = _money_field(w, "NORM_HOUR", "NORM_HOURS", "HOURS", "COUNT", "QUANTITY", "AMOUNT", "WORK_COUNT")
+    qty = _money_field(w, "WORKING_HOUR", "NORM_HOUR", "NORM_HOURS", "HOURS", "COUNT", "QUANTITY", "AMOUNT", "WORK_COUNT")
     price = _money_field(w, "PRICE", "WORK_PRICE", "PRICE_FOR_UNIT", "PRICE_PER_HOUR", "HOUR_PRICE")
     total = _money_field(w, "SUM", "WORK_SUM", "TOTAL", "WORK_TOTAL", "LINE_SUM")
     unit = "н/ч"
@@ -80,15 +83,22 @@ def _work_line_out(w: dict[str, Any]) -> dict[str, Any] | None:
     return line
 
 
+def _clean_token(value: Any) -> str:
+    text = str(value or "").strip()
+    if text.lower() in ("", "false", "none", "null", "0"):
+        return ""
+    return text
+
+
 def _material_line_out(r: dict[str, Any]) -> dict[str, Any] | None:
-    name = str(
-        r.get("NAME")
-        or r.get("TITLE")
-        or r.get("PRODUCT_NAME")
-        or r.get("MATERIAL_NAME")
-        or r.get("DESCRIPTION")
-        or ""
-    ).strip()
+    if str(r.get("IS_RECOMMENDATION") or "").upper() == "Y":
+        return None
+    title = _clean_token(r.get("TITLE") or r.get("NAME") or r.get("PRODUCT_NAME") or r.get("MATERIAL_NAME") or r.get("DESCRIPTION"))
+    brand = _clean_token(r.get("BRAND") or r.get("CUSTOM_BRAND"))
+    sku = _clean_token(r.get("SKU") or r.get("CUSTOM_SKU"))
+    if brand.upper() == "NONAME":
+        brand = ""
+    name = " ".join(x for x in (brand, sku, title) if x).strip()
     if not name:
         return None
     qty = _money_field(r, "COUNT", "QUANTITY", "AMOUNT", "QTY")
@@ -672,20 +682,20 @@ class StoCrm:
             return {}
         out: dict[int, list[dict[str, Any]]] = {}
         for oid in sorted(wanted):
-            rows: list[dict[str, Any]] = []
-            for method in ("material/get_filtered", "product/get_filtered", "spare/get_filtered"):
+            attempts: list[tuple[str, dict[str, Any]]] = [
+                ("products/get_requires", {"OFFER_ID": int(oid)}),
+            ]
+            chosen: list[dict[str, Any]] = []
+            for method, payload in attempts:
                 try:
-                    rows = _as_list(
-                        self.call(method, {"FILTER": {"OFFER_ID": oid}, "PAGE": 1, "LIMIT": 50})
-                    )
+                    rows = _as_list(self.call(method, payload))
                 except StoCrmError:
                     rows = []
-                if rows:
+                chosen = [row for row in (_material_line_out(r) for r in rows) if row]
+                if chosen:
                     break
-            for r in rows:
-                row = _material_line_out(r)
-                if row:
-                    out.setdefault(oid, []).append(row)
+            if chosen:
+                out[oid] = chosen
         return out
 
 
@@ -732,21 +742,37 @@ def _total_count(data: Any) -> int:
     return 0
 
 
-def _as_list(data: Any) -> list[dict[str, Any]]:
+def _row_dicts(obj: Any) -> list[dict[str, Any]] | None:
+    if isinstance(obj, list):
+        return [x for x in obj if isinstance(x, dict)]
+    if not isinstance(obj, dict) or not obj:
+        return None
+    data = obj.get("DATA")
     if isinstance(data, list):
         return [x for x in data if isinstance(x, dict)]
     if isinstance(data, dict):
-        resp = data.get("RESPONSE", data)
-        if isinstance(resp, list):
-            return [x for x in resp if isinstance(x, dict)]
-        if isinstance(resp, dict):
-            rows = resp.get("DATA")
-            if isinstance(rows, list):
-                return [x for x in rows if isinstance(x, dict)]
-            if all(str(k).isdigit() for k in resp.keys()):
-                return [v for v in resp.values() if isinstance(v, dict)]
-            if "CODE" in resp and resp.get("CODE") not in (200, None, "200"):
-                return []
+        vals = [v for v in data.values() if isinstance(v, dict)]
+        if vals:
+            return vals
+    record_keys = [k for k in obj.keys() if str(k).isdigit()]
+    if record_keys and len(record_keys) == len(obj):
+        return [obj[k] for k in record_keys if isinstance(obj[k], dict)]
+    return None
+
+
+def _as_list(data: Any) -> list[dict[str, Any]]:
+    if isinstance(data, list):
+        return [x for x in data if isinstance(x, dict)]
+    if not isinstance(data, dict):
+        return []
+    resp = data.get("RESPONSE", data)
+    parsed = _row_dicts(resp)
+    if parsed is not None:
+        return parsed
+    if isinstance(resp, dict):
+        if "CODE" in resp and resp.get("CODE") not in (200, None, "200"):
+            return []
+        if any(k in resp for k in ("WORK_ID", "OFFER_ID", "REQUIRE_ID", "ORDER_ID")):
             return [resp]
     return []
 

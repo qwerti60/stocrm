@@ -321,12 +321,14 @@ class Promo {
     required this.subtitle,
     required this.badge,
     this.imageUrl,
+    this.detailImageUrl,
     this.serviceId = '',
   });
   final String title;
   final String subtitle;
   final String badge;
   final String? imageUrl;
+  final String? detailImageUrl;
   final String serviceId;
 }
 
@@ -426,7 +428,6 @@ class MockStore extends ChangeNotifier {
     ServiceItem(id: 's3', title: 'Замена масла', subtitle: 'Моторное масло + фильтр', priceFrom: 2900, durationMin: 45, icon: 'oil'),
     ServiceItem(id: 's4', title: 'Шиномонтаж', subtitle: 'Сезонная смена комплекта', priceFrom: 1800, durationMin: 40, icon: 'tire'),
     ServiceItem(id: 's5', title: 'Тормозная система', subtitle: 'Колодки, диски, жидкость', priceFrom: 3500, durationMin: 90, icon: 'brake'),
-    ServiceItem(id: 's6', title: 'Кузовной ремонт', subtitle: 'Оценка после осмотра', priceFrom: 0, durationMin: 30, icon: 'body'),
   ];
 
   late List<Vehicle> cars = [
@@ -528,6 +529,38 @@ class MockStore extends ChangeNotifier {
     return open.isEmpty ? null : open.first;
   }
 
+  /// Баннер на главной: машина в работе, работы выполнены или авто готово.
+  /// «Неразобранное» и запись без ремонта сюда не попадают.
+  Visit? get readinessVisit {
+    int rank(Visit v) {
+      final s = v.status.toLowerCase();
+      if (s.contains('готов') || (v.isReady && !s.contains('успешн'))) return 0;
+      if (v.stage == 'done' || s.contains('выполнен') || s.contains('успешн')) return 1;
+      return 2;
+    }
+
+    bool show(Visit v) {
+      final s = v.status.toLowerCase();
+      if (s.contains('неразобр') || s.contains('отказ') || s.contains('мусор') || s.contains('отмен')) return false;
+      final recent = DateTime.now().difference(v.when).inHours.abs() <= 18;
+      final inWork = v.stage == 'work' || s.contains('работ');
+      final done = v.stage == 'done' || s.contains('выполнен');
+      final ready = (v.isReady || v.stage == 'ready' || s.contains('готов')) && !s.contains('успешн');
+      final justClosed = s.contains('успешн') && recent;
+      if (inWork || ready) return true;
+      if ((done || justClosed) && recent) return true;
+      return false;
+    }
+
+    final open = visits.where(show).toList()
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        if (byRank != 0) return byRank;
+        return b.when.compareTo(a.when);
+      });
+    return open.isEmpty ? null : open.first;
+  }
+
   List<Visit> get upcoming => visits.where((v) => !v.isHistory && v.status != 'отменена' && !v.serviceBook).toList();
 
   List<Visit> get manageableBookings => upcoming.where((v) => v.canManageBooking).toList();
@@ -563,9 +596,12 @@ class MockStore extends ChangeNotifier {
     final cid = int.tryParse(car.id);
     final plate = _normPlate(car.plate);
     final model = car.model.toLowerCase();
+    final plateShared = plate.length >= 4 && cars.where((c) => _normPlate(c.plate) == plate).length > 1;
     return recommendations.where((r) {
-      if (cid != null && r.carId.isNotEmpty && int.tryParse(r.carId) == cid) return true;
-      if (plate.length >= 4 && _normPlate(r.plate).contains(plate)) return true;
+      final rid = int.tryParse(r.carId);
+      if (cid != null && rid != null) return rid == cid;
+      if (r.carId.isNotEmpty) return false;
+      if (!plateShared && plate.length >= 4 && _normPlate(r.plate) == plate) return true;
       if (model.length > 2 && r.car.toLowerCase().contains(model)) return true;
       return false;
     }).toList();
@@ -1111,15 +1147,10 @@ class MockStore extends ChangeNotifier {
   }
 
   String _visitTitle(String oid, List<String> works, List<String> parts) {
-    if (works.length == 1) {
-      final w = works.first.toLowerCase();
-      if (w.startsWith('сумма заказа') || w.startsWith('работы по сделке')) {
-        return 'Заказ-наряд № $oid';
-      }
-    }
+    if (oid.isNotEmpty) return 'Заказ-наряд № $oid';
     if (works.isNotEmpty) return works.first;
     if (parts.isNotEmpty) return parts.first;
-    return 'Сделка #$oid';
+    return 'Заказ-наряд';
   }
 
   Visit _visitFromMap(Map<String, dynamic> m, {String? fallbackId}) {
@@ -1140,9 +1171,9 @@ class MockStore extends ChangeNotifier {
       branchName: '${m['branch'] ?? ''}',
       carPlate: '${m['car_plate'] ?? m['car'] ?? ''}',
       carProfileId: int.tryParse('${m['car_id'] ?? ''}'),
-      when: _parseTs(m['calendar_from'] ?? m['created']),
+      when: _visitWhen(m),
       status: _visitStatus('${m['status'] ?? ''}'),
-      amount: int.tryParse('${m['sum'] ?? m['works_sum'] ?? ''}'),
+      amount: _parseMoney(m['sum'] ?? m['works_sum']),
       mileage: int.tryParse('${m['car_mileage'] ?? m['mileage'] ?? ''}'),
       works: works,
       parts: parts,
@@ -1283,6 +1314,12 @@ class MockStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  String? _absMedia(String raw) {
+    if (raw.isEmpty) return null;
+    if (raw.startsWith('http')) return raw;
+    return '${api.base}$raw';
+  }
+
   Future<void> refreshPromos() async {
     try {
       final res = await api.get('/v1/promos');
@@ -1298,12 +1335,8 @@ class MockStore extends ChangeNotifier {
           subtitle: '${item['subtitle'] ?? item['body'] ?? ''}',
           badge: '${item['badge'] ?? 'Акция'}',
           serviceId: '${item['service_id'] ?? ''}',
-          imageUrl: () {
-            final raw = '${item['image_url'] ?? ''}';
-            if (raw.isEmpty) return null;
-            if (raw.startsWith('http')) return raw;
-            return '${api.base}$raw';
-          }(),
+          imageUrl: _absMedia('${item['image_url'] ?? ''}'),
+          detailImageUrl: _absMedia('${item['detail_image_url'] ?? ''}'),
         ));
       }
       if (mapped.isNotEmpty) {
@@ -1325,12 +1358,12 @@ class MockStore extends ChangeNotifier {
       if (api.token != null) {
         payload = Map<String, dynamic>.from(await api.get('/v1/widget'));
       } else {
-        final vis = nextVisit;
+        final vis = readinessVisit;
         final car = activeCar;
-        if (vis != null && vis.isReady) {
+        if (vis != null && (vis.isReady || vis.status.toLowerCase().contains('готов'))) {
           payload = {'state': 'ready', 'title': 'Машина готова', 'subtitle': vis.status, 'screen': 'status'};
         } else if (vis != null) {
-          payload = {'state': 'service', 'title': 'Авто в сервисе', 'subtitle': vis.status, 'screen': 'status'};
+          payload = {'state': 'service', 'title': 'Авто в работе', 'subtitle': vis.status, 'screen': 'status'};
         } else if (recommendations.isNotEmpty) {
           payload = {
             'state': 'recs',
@@ -1477,7 +1510,9 @@ class MockStore extends ChangeNotifier {
   Future<void> shareVisitPdf(Visit visit, {Rect? shareOrigin}) async {
     if (api.token == null) throw ApiException(401, 'Нет сессии');
     final bytes = await api.getBytes('/v1/visits/${visit.id}/pdf');
-    final origin = shareOrigin ?? const Rect.fromLTWH(0, 0, 1, 1);
+    final origin = (shareOrigin != null && shareOrigin.width > 0 && shareOrigin.height > 0)
+        ? shareOrigin
+        : const Rect.fromLTWH(1, 1, 2, 2);
     await Share.shareXFiles(
       [XFile.fromData(Uint8List.fromList(bytes), mimeType: 'application/pdf', name: 'ZN-${visit.id}.pdf')],
       text: 'Заказ-наряд № ${visit.id}',
@@ -1629,6 +1664,27 @@ int _toInt(dynamic v) {
   if (v is int) return v;
   if (v is num) return v.round();
   return int.tryParse('$v'.split('.').first) ?? 0;
+}
+
+DateTime _visitWhen(Map<String, dynamic> m) {
+  for (final key in ['calendar_from', 'created']) {
+    final v = m[key];
+    if (v == null || v == false || v == 0 || v == '0' || v == '') continue;
+    final n = v is int ? v : int.tryParse('$v');
+    if (n != null && n > 1000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(n > 1000000000000 ? n : n * 1000);
+    }
+    final parsed = DateTime.tryParse('$v');
+    if (parsed != null) return parsed;
+  }
+  return DateTime.now();
+}
+
+int? _parseMoney(dynamic v) {
+  if (v == null || v == false) return null;
+  final n = double.tryParse('$v'.replaceAll(' ', '').replaceAll(',', '.'));
+  if (n == null || n <= 0) return null;
+  return n.round();
 }
 
 DateTime _parseTs(dynamic v) {

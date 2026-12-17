@@ -78,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     _maybeAlert();
     final store = widget.store;
-    final next = store.nextVisit;
+    final next = store.readinessVisit;
     final car = store.activeCar;
     final recCount = car == null ? store.recommendations.length : store.recommendationsForCar(car).length;
     final firstName = store.clientName.split(' ').first;
@@ -96,8 +96,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 14),
             if (next != null) ...[
               _AlertBanner(
-                title: 'Авто в сервисе · ${next.status}',
-                subtitle: '${next.serviceTitle} · ${DateFormat('d MMM, HH:mm', 'ru').format(next.when)}',
+                title: _readinessTitle(next),
+                subtitle: '${next.serviceTitle} · ${next.status}',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusScreen(store: store, visit: next))),
               ),
               const SizedBox(height: 14),
@@ -343,6 +343,36 @@ class _HomeSectionTitle extends StatelessWidget {
   }
 }
 
+class _PromoColorCard extends StatelessWidget {
+  const _PromoColorCard({required this.promo, required this.color});
+
+  final Promo promo;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 168,
+      height: 168,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 4))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(promo.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14, height: 1.2)),
+          const Spacer(),
+          if (promo.badge.isNotEmpty)
+            Text(promo.badge, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontWeight: FontWeight.w700, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
 class _PromoCarousel extends StatelessWidget {
   const _PromoCarousel({required this.store});
 
@@ -354,7 +384,7 @@ class _PromoCarousel extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = store.promos;
     return SizedBox(
-      height: 148,
+      height: 168,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
@@ -365,31 +395,18 @@ class _PromoCarousel extends StatelessWidget {
           final hasImage = p.imageUrl != null && p.imageUrl!.isNotEmpty;
           return GestureDetector(
             onTap: () => _openPromoSheet(context, store, p),
-            child: Container(
-              width: 168,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [BoxShadow(color: bg.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 4))],
-                image: hasImage
-                    ? DecorationImage(
-                        image: NetworkImage(p.imageUrl!),
-                        fit: BoxFit.cover,
-                        colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.38), BlendMode.darken),
-                      )
-                    : null,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14, height: 1.2)),
-                  const Spacer(),
-                  if (p.badge.isNotEmpty)
-                    Text(p.badge, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontWeight: FontWeight.w700, fontSize: 12)),
-                ],
-              ),
-            ),
+            child: hasImage
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.network(
+                      p.imageUrl!,
+                      width: 168,
+                      height: 168,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _PromoColorCard(promo: p, color: bg),
+                    ),
+                  )
+                : _PromoColorCard(promo: p, color: bg),
           );
         },
       ),
@@ -419,7 +436,7 @@ void _openPromoSheet(BuildContext context, MockStore store, Promo p) {
             ClipRRect(
               borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
               child: AspectRatio(
-                aspectRatio: 1.12,
+                aspectRatio: (p.detailImageUrl ?? '').isNotEmpty ? 1 : 1.12,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -493,11 +510,12 @@ class _PromoHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final svc = _promoService(store, promo);
-    final url = promo.imageUrl;
+    final detail = promo.detailImageUrl;
+    final url = (detail != null && detail.isNotEmpty) ? detail : promo.imageUrl;
     if (url != null && url.isNotEmpty) {
       return Image.network(
         url,
-        fit: BoxFit.cover,
+        fit: (detail != null && detail.isNotEmpty) ? BoxFit.contain : BoxFit.cover,
         errorBuilder: (_, __, ___) => _fallback(svc),
       );
     }
@@ -614,6 +632,13 @@ IconData _popularServiceIcon(PopularService s) {
   if (t.contains('диагност')) return Icons.speed;
   if (t.contains('кондицион') || t.contains('климат')) return Icons.ac_unit;
   return Icons.build_outlined;
+}
+
+String _readinessTitle(Visit v) {
+  final s = v.status.toLowerCase();
+  if (s.contains('готов') || (v.isReady && !s.contains('успешн'))) return 'Машина готова';
+  if (v.stage == 'done' || s.contains('выполнен') || s.contains('успешн')) return 'Работы выполнены';
+  return 'Авто в работе';
 }
 
 class _AlertBanner extends StatelessWidget {
