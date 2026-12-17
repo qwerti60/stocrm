@@ -3,7 +3,7 @@ workflows:
   ios-testflight:
     name: iOS TestFlight
     instance_type: mac_mini_m2
-    max_build_duration: 60
+    max_build_duration: 120
     working_directory: prototype
     integrations:
       app_store_connect: Codemagic
@@ -16,6 +16,8 @@ workflows:
       vars:
         BUNDLE_ID: ru.app72.vagmarket
         API_BASE: http://45.81.33.7
+        CI: "true"
+        COCOAPODS_DISABLE_STATS: "true"
     scripts:
       - name: Get Flutter packages
         script: flutter pub get
@@ -122,16 +124,16 @@ workflows:
               --path "$IPA" \
               --testflight \
               --api-server-error-retries 10 \
-              --altool-retries 5 \
-              --altool-retry-wait 60 \
+              --altool-retries 3 \
+              --altool-retry-wait 30 \
               "${EXTRA[@]}"
             code=$?
             if [ "$code" -eq 0 ]; then
               echo "TestFlight publish OK"
               break
             fi
-            echo "Publish failed ($code), wait 90s (Apple API 500 is common after upload)…"
-            sleep 90
+            echo "Publish failed ($code), wait 45s (Apple API 500 is common after upload)…"
+            sleep 45
           done
           set -e
           exit "$code"
